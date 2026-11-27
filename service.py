@@ -73,6 +73,54 @@ class SubscriptionService:
         logger.info(f'Списание прошло успешно: {owner}, осталось занятий = {remaining}')
         return remaining
     
+    def process_student_created_event(self, event_id: str, name: str):
+        """Обрабатывает student.created ровно один раз для event_id."""
+        name = validate_student_name(name)
+        logger.info("Обработка student.created: event_id=%s, name=%s", event_id, name)
+        return self.repo.apply_student_created_event(event_id, name)
+
+    def process_student_deleted_event(self, event_id: str, name: str):
+        """Обрабатывает student.deleted ровно один раз для event_id."""
+        name = validate_delete_student_name(name)
+        logger.info("Обработка student.deleted: event_id=%s, name=%s", event_id, name)
+        return self.repo.apply_student_deleted_event(event_id, name)
+
+    def process_subscription_created_event(
+        self, event_id: str, owner: str, total_visits: int
+    ):
+        """Обрабатывает subscription.created ровно один раз для event_id."""
+        owner = validate_subscription_owner(owner)
+        total_visits = validate_total_visits(total_visits)
+        logger.info(
+            "Обработка subscription.created: event_id=%s, owner=%s, visits=%s",
+            event_id,
+            owner,
+            total_visits,
+        )
+        return self.repo.apply_subscription_created_event(
+            event_id, owner, total_visits
+        )
+
+    def process_subscription_deleted_event(self, event_id: str, owner: str):
+        """Обрабатывает subscription.deleted ровно один раз для event_id."""
+        owner = validate_delete_subscription_owner(owner)
+        logger.info(
+            "Обработка subscription.deleted: event_id=%s, owner=%s",
+            event_id,
+            owner,
+        )
+        return self.repo.apply_subscription_deleted_event(event_id, owner)
+
+    def process_checkin_event(self, event_id: str, owner: str):
+        """Обрабатывает checkin.processed ровно один раз для event_id."""
+        owner = validate_check_in_owner(owner)
+        logger.info("Обработка checkin.processed: event_id=%s, owner=%s", event_id, owner)
+        return self.repo.apply_checkin_event(event_id, owner)
+
+    def cleanup_processed_events(self, ttl_days: int | None = None) -> int:
+        """Удаляет старые event_id, чтобы processed_events не рос бесконечно."""
+        return self.repo.cleanup_processed_events(ttl_days)
+
     def get_all_subscription(self):
         """Подписки"""
         subs = self.repo.get_all_subscriptions()

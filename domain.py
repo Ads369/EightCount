@@ -60,3 +60,26 @@ class StorageRepository(Protocol):
     
     def add_visits_to_subscription(self, student_id: int, visits: int) -> int:
         """Прибавляет занятия"""
+
+    def apply_student_created_event(self, event_id: str, name: str) -> tuple[str, int | None]:
+        """Создать ученика ровно один раз для event_id"""
+
+    def apply_student_deleted_event(self, event_id: str, name: str) -> tuple[str, None]:
+        """Удалить ученика ровно один раз для event_id"""
+
+    def apply_subscription_created_event(
+        self, event_id: str, owner: str, total_visits: int
+    ) -> tuple[str, int | None]:
+        """Создать или пополнить подписку ровно один раз для event_id"""
+
+    def apply_subscription_deleted_event(self, event_id: str, owner: str) -> tuple[str, None]:
+        """Удалить подписку ровно один раз для event_id"""
+
+    def apply_checkin_event(self, event_id: str, owner: str) -> tuple[str, int | None]:
+        """Списать занятие ровно один раз для event_id"""
+
+    def store_dead_letter(self, event_id: str, topic: str, payload: str, error: str) -> None:
+        """Сохранить событие в DLQ"""
+
+    def cleanup_processed_events(self, ttl_days: int | None = None) -> int:
+        """Удалить старые event_id"""

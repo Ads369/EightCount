@@ -9,11 +9,13 @@ import os
 import uuid
 from unittest.mock import patch
 
+import psycopg2
 import pytest
 from fastapi.testclient import TestClient
 
 from exceptions import DbError
 from postgres_repository import (
+    EVENT_DUPLICATE,
     EVENT_NO_LESSONS,
     EVENT_PROCESSED,
     PostgresRepository,
@@ -89,3 +91,41 @@ def test_full_student_subscription_checkin_flow(app_client, pg_cleanup):
     subscriptions = app_client.get("/subscriptions").json()
     target = [item for item in subscriptions if item["owner"] == owner][0]
     assert target["total_visits"] == 0
+
+
+def test_same_idempotency_key_is_processed_once(app_client, pg_cleanup):
+    name = f"Idem Student {uuid.uuid4().hex[:8]}"
+    pg_cleanup(name=name)
+    event_id = f"idem-{uuid.uuid4().hex}"
+    statuses: list[str] = []
+
+    async def apply_event(topic, key, value, headers=None):
+        from routes import service
+
+        status, _ = service.process_student_created_event(key, value["data"]["name"])
+        statuses.append(status)
+        return status
+
+    try:
+        with patch("routes.send_event", new=apply_event):
+            for _ in range(2):
+                response = app_client.post(
+                    "/students",
+                    json={"name": name},
+                    headers={"Idempotency-Key": event_id},
+                )
+                assert response.status_code == 200
+                assert response.json() == {"status": "queued"}
+
+        assert statuses == [EVENT_PROCESSED, EVENT_DUPLICATE]
+        students = app_client.get("/students").json()
+        assert len([item for item in students if item["name"] == name]) == 1
+    finally:
+        dsn = os.environ.get("DATABASE_URL", DEFAULT_DSN)
+        conn = psycopg2.connect(dsn, connect_timeout=3)
+        try:
+            with conn:
+                with conn.cursor() as cur:
+                    cur.execute("DELETE FROM processed_events WHERE event_id = %s", (event_id,))
+        finally:
+            conn.close()

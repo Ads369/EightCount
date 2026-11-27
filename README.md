@@ -210,7 +210,7 @@ topic: checkin.events
 
 ## Гарантии доставки
 
-Проект использует **at-least-once** с атомарной дедупликацией по `event_id`. Это даёт эффективный «ровно один раз» эффект на данные, но не гарантирует, что событие физически доставлено consumer-ом только один раз.
+Проект использует **at-least-once** с атомарной дедупликацией по `event_id`: письмо не теряется, но может прийти дважды; дубли гасятся галочкой в `processed_events`. Это даёт эффективный «ровно один раз» эффект на данные. End-to-end `exactly once` здесь недостижимо — Kafka и PostgreSQL не участвуют в одной транзакции; внутри Kafka `exactly once` есть, но граница Kafka ↔ Postgres остаётся.
 
 ### Producer
 
@@ -252,12 +252,12 @@ RETURNING event_id
 
 ### Ограничения
 
-- HTTP-клиент при retry генерирует новый `event_id`; для настоящей идемпотентности входящих запросов нужен `Idempotency-Key`.
-- Outbox не реализован: падение процесса между принятием запроса и отправкой в Kafka приведёт к потере команды (клиент может повторить запрос, но он получит новый `event_id`).
+- Если заголовок `Idempotency-Key` не передан, HTTP-ручка генерирует новый `event_id`. Передайте одинаковый ключ при повторе запроса, чтобы получить тот же `event_id` и увидеть `duplicate`.
+- Outbox не реализован: падение процесса между принятием запроса и отправкой в Kafka приведёт к потере команды. Повтор с тем же `Idempotency-Key` поможет, только если запрос дошёл до producer-а.
 - События ключуются по `event_id`, а не по сущности, поэтому порядок `create`/`delete` для одного ученика не гарантирован. Delete, пришедший до create, получает терминальный статус `not_found` и помечается обработанным; повторная доставка его не исправит.
 - `PROCESSED_EVENTS_TTL_DAYS` должен быть не меньше retention Kafka, иначе события старше TTL могут быть применены повторно.
 
-Проверки семантики: `tests/test_event_dedup_postgres.py`, `tests/test_consumer_at_least_once.py`, `tests/test_producer_retry.py`.
+Проверки семантики: `tests/test_event_dedup_postgres.py`, `tests/test_consumer_at_least_once.py`, `tests/test_producer_retry.py`, `tests/test_e2e_subscription_flow.py::test_same_idempotency_key_is_processed_once`.
 
 ## Установка
 

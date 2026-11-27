@@ -3,7 +3,7 @@ import uuid
 import logging
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 import psycopg2
 
 from app import Application
@@ -27,9 +27,11 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-async def _emit_event(topic: str, action: str, data: dict) -> None:
+async def _emit_event(
+    topic: str, action: str, data: dict, event_id: str | None = None
+) -> None:
     """Отправляет событие в Kafka. Key = event_id, Headers = topic, Value = {action, data}."""
-    event_id = str(uuid.uuid4())
+    event_id = event_id or str(uuid.uuid4())
     value = {
         "action": action,
         "data": data,
@@ -61,50 +63,55 @@ async def show_subscription():
 
 
 @router.post("/students")
-async def create_student(payload: AddStudentRequest):
+async def create_student(payload: AddStudentRequest, request: Request):
     await _emit_event(
         "student.events",
         "student.created",
         {"name": payload.name},
+        event_id=request.headers.get("Idempotency-Key"),
     )
     return {"status": "queued"}
 
 
 @router.post("/subscriptions")
-async def create_subscription(payload: AddSubscriptionRequest):
+async def create_subscription(payload: AddSubscriptionRequest, request: Request):
     await _emit_event(
         "subscription.events",
         "subscription.created",
         {"owner": payload.owner, "total_visits": payload.total_visits},
+        event_id=request.headers.get("Idempotency-Key"),
     )
     return {"status": "queued"}
 
 
 @router.post("/check-in")
-async def check_in_route(payload: CheckInIn):
+async def check_in_route(payload: CheckInIn, request: Request):
     await _emit_event(
         "checkin.events",
         "checkin.processed",
         {"owner": payload.owner},
+        event_id=request.headers.get("Idempotency-Key"),
     )
     return {"status": "queued"}
 
 
 @router.delete("/students/{name}")
-async def delete_student(name: str):
+async def delete_student(name: str, request: Request):
     await _emit_event(
         "student.events",
         "student.deleted",
         {"name": name},
+        event_id=request.headers.get("Idempotency-Key"),
     )
     return {"status": "queued"}
 
 
 @router.delete("/subscription/{owner}")
-async def delete_subscription(owner: str):
+async def delete_subscription(owner: str, request: Request):
     await _emit_event(
         "subscription.events",
         "subscription.deleted",
         {"owner": owner},
+        event_id=request.headers.get("Idempotency-Key"),
     )
     return {"status": "queued"}

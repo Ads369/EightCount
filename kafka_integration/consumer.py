@@ -210,7 +210,13 @@ def handle_message(consumer: KafkaConsumer, message) -> None:
 
         try:
             _commit(consumer, tp, message)
-            logger.info("Событие %s обработано: %s", event_id, result)
+            status, _, value = result.partition(": ")
+            if status == "duplicate":
+                logger.info("Событие %s уже обрабатывалось, пропускаем", event_id)
+            elif status == "processed":
+                logger.info("Событие %s обработано, id=%s", event_id, value)
+            else:
+                logger.info("Событие %s обработано: %s", event_id, status)
             return
         except Exception as e:
             logger.exception(

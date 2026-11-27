@@ -1,69 +1,123 @@
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
+
+import psycopg2
+import pytest
 from fastapi.testclient import TestClient
+
+from exceptions import DbError
 from main import app
-from exceptions import StudentNotFoundError, SubscriptionNotFoundError, DbError, StudentAlreadyExistError
 
 client = TestClient(app)
 
 
-@patch("routes.service")
-def test_delete_student_db_error_returns_500(mock_service):
-    mock_service.remove_student.side_effect = DbError("Ошибка БД")
+@pytest.mark.parametrize(
+    "method, path, payload, topic, action, data",
+    [
+        (
+            "post",
+            "/students",
+            {"name": "Ivan"},
+            "student.events",
+            "student.created",
+            {"name": "Ivan"},
+        ),
+        (
+            "post",
+            "/subscriptions",
+            {"owner": "Ivan", "total_visits": 3},
+            "subscription.events",
+            "subscription.created",
+            {"owner": "Ivan", "total_visits": 3},
+        ),
+        (
+            "post",
+            "/check-in",
+            {"owner": "Ivan"},
+            "checkin.events",
+            "checkin.processed",
+            {"owner": "Ivan"},
+        ),
+        (
+            "delete",
+            "/students/Ivan",
+            None,
+            "student.events",
+            "student.deleted",
+            {"name": "Ivan"},
+        ),
+        (
+            "delete",
+            "/subscription/Ivan",
+            None,
+            "subscription.events",
+            "subscription.deleted",
+            {"owner": "Ivan"},
+        ),
+    ],
+)
+def test_mutating_routes_publish_event(method, path, payload, topic, action, data):
+    with patch("routes.send_event", new_callable=AsyncMock) as send_event:
+        if payload is None:
+            response = getattr(client, method)(path)
+        else:
+            response = getattr(client, method)(path, json=payload)
 
-    response = client.delete("/students/Ivan")
+    assert response.status_code == 200
+    assert response.json() == {"status": "queued"}
+    send_event.assert_awaited_once()
+
+    args, kwargs = send_event.call_args
+    assert args[0] == topic
+    assert kwargs["value"] == {"action": action, "data": data}
+    assert kwargs["headers"] == [("topic", topic.encode("utf-8"))]
+    assert isinstance(kwargs["key"], str)
+    assert kwargs["key"]
+
+
+@pytest.mark.parametrize(
+    "method, path, payload",
+    [
+        ("post", "/students", {"name": "Ivan"}),
+        ("post", "/subscriptions", {"owner": "Ivan", "total_visits": 3}),
+        ("post", "/check-in", {"owner": "Ivan"}),
+        ("delete", "/students/Ivan", None),
+        ("delete", "/subscription/Ivan", None),
+    ],
+)
+def test_mutating_routes_return_502_when_kafka_unavailable(method, path, payload):
+    with patch("routes.send_event", new_callable=AsyncMock) as send_event:
+        send_event.side_effect = RuntimeError("kafka down")
+        if payload is None:
+            response = getattr(client, method)(path)
+        else:
+            response = getattr(client, method)(path, json=payload)
+
+    assert response.status_code == 502
+    assert "Kafka" in response.json()["detail"]
+
+
+def test_show_students_db_error_returns_500():
+    with patch("routes.service.get_all_students", side_effect=DbError("db down")):
+        response = client.get("/students")
 
     assert response.status_code == 500
 
 
-@patch("routes.service")
-def test_delete_subscription_not_found_returns_404(mock_service):
-    mock_service.remove_subscription.side_effect = SubscriptionNotFoundError("Подписка не найдена")
+def test_show_students_operational_error_returns_503():
+    with patch(
+        "routes.service.get_all_students",
+        side_effect=psycopg2.OperationalError("db down"),
+    ):
+        response = client.get("/students")
 
-    response = client.delete("/subscription/Nonexistent")
-
-    assert response.status_code == 404
-
-
-@patch("routes.service")
-def test_delete_subscription_db_error_returns_404(mock_service):
-    mock_service.remove_subscription.side_effect = DbError("Ошибка БД")
-
-    response = client.delete("/subscription/Ivan")
-
-    assert response.status_code == 404
+    assert response.status_code == 503
 
 
-@patch("routes.service")
-def test_check_in_domain_error_returns_404(mock_service):
-    mock_service.check_in.side_effect = SubscriptionNotFoundError("Подписка не найдена")
-
-    response = client.post("/check-in", json={"owner": "Ivan"})
-
-    assert response.status_code == 404
-
-
-@patch("routes.service")
-def test_delete_student_not_found_returns_400(mock_service):
-    mock_service.remove_student.side_effect = StudentNotFoundError("Ученик не найден")
-
-    response = client.delete("/students/Nonexistent")
-
-    assert response.status_code == 400
-
-
-@patch("routes.service")
-def test_create_student_already_exists_returns_409(mock_service):
-    mock_service.add_student.side_effect = StudentAlreadyExistError("Уже существует")
-
-    response = client.post("/students", json={"name": "Ivan"})
-
-    assert response.status_code == 409
-
-
-@patch("routes.service")
-def test_create_student_db_error_returns_500(mock_service):
-    mock_service.add_student.side_effect = DbError("Ошибка БД")
-
-    response = client.post("/students", json={"name": "Ivan"})
+def test_show_subscriptions_db_error_returns_500():
+    with patch(
+        "routes.service.get_all_subscription",
+        side_effect=DbError("db down"),
+    ):
+        response = client.get("/subscriptions")
 
     assert response.status_code == 500

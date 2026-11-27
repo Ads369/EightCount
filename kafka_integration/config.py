@@ -15,6 +15,12 @@ KAFKA_CLIENT_ID = "eightcount-producer"
 KAFKA_CONSUMER_GROUP = os.environ.get("KAFKA_CONSUMER_GROUP", "eightcount-group-v3")
 KAFKA_AUTO_OFFSET_RESET = "earliest"
 
+CONSUMER_MAX_ATTEMPTS = int(os.environ.get("CONSUMER_MAX_ATTEMPTS", "5"))
+CONSUMER_RETRY_BACKOFF_S = float(os.environ.get("CONSUMER_RETRY_BACKOFF_S", "1.0"))
+PRODUCER_MAX_ATTEMPTS = int(os.environ.get("PRODUCER_MAX_ATTEMPTS", "3"))
+PRODUCER_RETRY_BACKOFF_S = float(os.environ.get("PRODUCER_RETRY_BACKOFF_S", "0.5"))
+PROCESSED_EVENTS_TTL_DAYS = int(os.environ.get("PROCESSED_EVENTS_TTL_DAYS", "30"))
+
 TOPIC_STUDENT_EVENTS = "student.events"
 TOPIC_SUBSCRIPTION_EVENTS = "subscription.events"
 TOPIC_CHECKIN_EVENTS = "checkin.events"
